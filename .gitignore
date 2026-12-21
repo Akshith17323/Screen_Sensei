@@ -1,0 +1,27 @@
+# Personal working files — stay out of git (AGENTS.md, Section 8)
+AGENTS.md
+CLAUDE.md
+docs/context.md
+docs/issues.md
+docs/issues-archive.md
+docs/upcoming-features.md
+docs/decisions.md
+docs/decisions-archive.md
+
+# macOS
+.DS_Store
+
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
