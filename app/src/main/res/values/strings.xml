@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Screen Sensei</string>
+    <string name="accessibility_service_description">Counts reels scrolled in Instagram and YouTube while those apps are open.</string>
 </resources>
