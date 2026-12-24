@@ -34,13 +34,13 @@ class ReelDetectorService : AccessibilityService() {
     }
 
     private fun onWindowChanged(pkg: String) {
-        if (pkg in TARGET_PACKAGES) {
-            if (armedPackage != pkg) {
-                armedPackage = pkg
-                setEventTypes(ARMED_EVENTS)
-                Log.d(TAG, "armed for $pkg")
-            }
-        } else if (armedPackage != null) {
+        val next = nextArmedPackage(armedPackage, pkg, rootInActiveWindow?.packageName?.toString())
+        if (next == armedPackage) return
+        if (next != null) {
+            armedPackage = next
+            setEventTypes(ARMED_EVENTS)
+            Log.d(TAG, "armed for $next")
+        } else {
             disarm()
         }
     }
@@ -50,6 +50,11 @@ class ReelDetectorService : AccessibilityService() {
         armedPackage = null
         handler.removeCallbacks(countRunnable)
         setEventTypes(BASE_EVENTS)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(countRunnable)
+        super.onDestroy()
     }
 
     private fun countActive() {
@@ -75,11 +80,24 @@ class ReelDetectorService : AccessibilityService() {
         const val INSTAGRAM = "com.instagram.android"
         const val YOUTUBE = "com.google.android.youtube"
         val TARGET_PACKAGES = setOf(INSTAGRAM, YOUTUBE)
+        private val TRANSIENT_PACKAGES = setOf("com.android.systemui", "android")
         private const val BASE_EVENTS = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         private const val ARMED_EVENTS =
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED
         private const val TAG = "ReelDetector"
 
         fun countKey(pkg: String) = "count_$pkg"
+
+        internal fun nextArmedPackage(
+            current: String?,
+            eventPkg: String,
+            activeRootPkg: String?,
+        ): String? {
+            if (eventPkg in TARGET_PACKAGES) return eventPkg
+            if (current == null) return null
+            // Keep counting when a shade, dialog, toast, or keyboard overlays the target app.
+            if (eventPkg in TRANSIENT_PACKAGES || activeRootPkg == current) return current
+            return null
+        }
     }
 }
