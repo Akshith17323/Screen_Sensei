@@ -2,10 +2,12 @@ package com.screensensei.app
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Counts reels while a target app is foreground. The service is always bound once enabled;
@@ -28,7 +30,9 @@ class ReelDetectorService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowChanged(pkg)
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (pkg == armedPackage) {
                 handler.removeCallbacks(countRunnable)
-                handler.postDelayed(countRunnable, COUNT_DELAY_MS)
+                if (isPlayerOnScreen(pkg)) {
+                    handler.postDelayed(countRunnable, COUNT_DELAY_MS)
+                }
             }
         }
     }
@@ -42,6 +46,24 @@ class ReelDetectorService : AccessibilityService() {
             Log.d(TAG, "armed for $next")
         } else {
             disarm()
+        }
+    }
+
+    private fun coversMostOfScreen(node: AccessibilityNodeInfo): Boolean {
+        if (!node.isVisibleToUser) return false
+        val metrics = resources.displayMetrics
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.intersect(0, 0, metrics.widthPixels, metrics.heightPixels)) return false
+        val area = bounds.width().toLong() * bounds.height().toLong()
+        val screenArea = metrics.widthPixels.toLong() * metrics.heightPixels.toLong()
+        return area >= screenArea * MIN_PLAYER_AREA_SHARE
+    }
+
+    private fun isPlayerOnScreen(pkg: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return playerMarkerViewIds(pkg).any { id ->
+            root.findAccessibilityNodeInfosByViewId(id).any(::coversMostOfScreen)
         }
     }
 
@@ -85,8 +107,39 @@ class ReelDetectorService : AccessibilityService() {
         private const val ARMED_EVENTS =
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED
         private const val TAG = "ReelDetector"
+        private const val MIN_PLAYER_AREA_SHARE = 0.7
+
+        // Resource ids that exist only in the full-screen Reels/Shorts player, not in Stories,
+        // feed, Explore, comments, or Shorts shelves. Hidden copies in the tree are skipped by area.
+        private val PLAYER_MARKERS = mapOf(
+            INSTAGRAM to listOf(
+                "clips_viewer_view_pager",
+                "clips_viewer_container",
+                "clips_view_pager",
+                "clips_viewer_fragment_container",
+                "clips_viewer_pager",
+                "clips_video_container",
+                "clips_media_component",
+            ),
+            YOUTUBE to listOf(
+                "reel_recycler",
+                "reel_player_page_container",
+                "reel_watch_player",
+                "reel_watch_fragment_root",
+                "reel_watch_pager",
+                "reel_watch_fragment_container",
+                "reel_video_player",
+                "reel_player_underlay",
+                "shorts_video_pager",
+                "shorts_player",
+                "shorts_container",
+            ),
+        )
 
         fun countKey(pkg: String) = "count_$pkg"
+
+        internal fun playerMarkerViewIds(pkg: String): List<String> =
+            PLAYER_MARKERS[pkg].orEmpty().map { "$pkg:id/$it" }
 
         internal fun nextArmedPackage(
             current: String?,
