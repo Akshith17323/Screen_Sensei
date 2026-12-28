@@ -1,7 +1,9 @@
 package com.screensensei.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReelDetectorServiceTest {
@@ -38,5 +40,24 @@ class ReelDetectorServiceTest {
     fun disarmsWhenLeavingForAnotherApp() {
         assertNull(ReelDetectorService.nextArmedPackage(ig, launcher, launcher))
         assertNull(ReelDetectorService.nextArmedPackage(ig, "com.android.chrome", null))
+    }
+
+    @Test
+    fun instagramMarkersTargetOnlyTheReelsPlayer() {
+        val ids = ReelDetectorService.playerMarkerViewIds(ig)
+        assertTrue("$ig:id/clips_viewer_view_pager" in ids)
+        assertFalse(ids.any { it.contains("clips_tab") || it.contains("reel_viewer") || it.contains("reels_tray") })
+    }
+
+    @Test
+    fun youtubeMarkersTargetOnlyTheShortsPlayer() {
+        val ids = ReelDetectorService.playerMarkerViewIds(yt)
+        assertTrue("$yt:id/reel_recycler" in ids)
+        assertFalse(ids.any { it.contains("reel_time_bar") || it.contains("shelf") })
+    }
+
+    @Test
+    fun unknownPackageHasNoPlayerMarkers() {
+        assertTrue(ReelDetectorService.playerMarkerViewIds(launcher).isEmpty())
     }
 }
