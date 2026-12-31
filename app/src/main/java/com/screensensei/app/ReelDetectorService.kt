@@ -16,12 +16,19 @@ import android.view.accessibility.AccessibilityNodeInfo
 class ReelDetectorService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val countRunnable = Runnable { countActive() }
+    private val counter = DebounceCounter(
+        delayMs = COUNT_DELAY_MS,
+        schedule = handler::postDelayed,
+        cancelScheduled = handler::removeCallbacks,
+        onCount = ::countPackage,
+    )
     private var armedPackage: String? = null
+    private val lastMarkerByPkg = mutableMapOf<String, String>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        setEventTypes(BASE_EVENTS)
+        // Arm immediately if a target app is already foreground when the service (re)starts.
+        rootInActiveWindow?.packageName?.toString()?.let(::onWindowChanged)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -29,10 +36,7 @@ class ReelDetectorService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowChanged(pkg)
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (pkg == armedPackage) {
-                handler.removeCallbacks(countRunnable)
-                if (isPlayerOnScreen(pkg)) {
-                    handler.postDelayed(countRunnable, COUNT_DELAY_MS)
-                }
+                counter.onScroll(pkg, isPlayerOnScreen(pkg))
             }
         }
     }
@@ -62,25 +66,31 @@ class ReelDetectorService : AccessibilityService() {
 
     private fun isPlayerOnScreen(pkg: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        return playerMarkerViewIds(pkg).any { id ->
-            root.findAccessibilityNodeInfosByViewId(id).any(::coversMostOfScreen)
+        val cached = lastMarkerByPkg[pkg]
+        if (cached != null && root.findAccessibilityNodeInfosByViewId(cached).any(::coversMostOfScreen)) {
+            return true
         }
+        val match = playerMarkerViewIds(pkg).firstOrNull { id ->
+            id != cached && root.findAccessibilityNodeInfosByViewId(id).any(::coversMostOfScreen)
+        } ?: return false
+        lastMarkerByPkg[pkg] = match
+        return true
     }
 
     private fun disarm() {
         Log.d(TAG, "disarmed from $armedPackage")
         armedPackage = null
-        handler.removeCallbacks(countRunnable)
+        counter.cancel()
         setEventTypes(BASE_EVENTS)
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(countRunnable)
+        counter.cancel()
         super.onDestroy()
     }
 
-    private fun countActive() {
-        val pkg = armedPackage ?: return
+    private fun countPackage(pkg: String) {
+        if (pkg != armedPackage) return
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val key = countKey(pkg)
         val next = prefs.getInt(key, 0) + 1
@@ -95,6 +105,30 @@ class ReelDetectorService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
+
+    /** Debounces scroll events and fires [onCount] once [delayMs] elapses without another scroll. */
+    internal class DebounceCounter(
+        private val delayMs: Long,
+        private val schedule: (Runnable, Long) -> Unit,
+        private val cancelScheduled: (Runnable) -> Unit,
+        private val onCount: (String) -> Unit,
+    ) {
+        private var pendingPkg: String? = null
+        private val runnable = Runnable { pendingPkg?.let(onCount) }
+
+        fun onScroll(pkg: String, playerVisible: Boolean) {
+            cancel()
+            if (playerVisible) {
+                pendingPkg = pkg
+                schedule(runnable, delayMs)
+            }
+        }
+
+        fun cancel() {
+            pendingPkg = null
+            cancelScheduled(runnable)
+        }
+    }
 
     companion object {
         const val COUNT_DELAY_MS = 2_000L

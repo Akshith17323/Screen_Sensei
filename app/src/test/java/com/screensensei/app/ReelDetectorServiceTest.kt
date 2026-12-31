@@ -60,4 +60,51 @@ class ReelDetectorServiceTest {
     fun unknownPackageHasNoPlayerMarkers() {
         assertTrue(ReelDetectorService.playerMarkerViewIds(launcher).isEmpty())
     }
+
+    @Test
+    fun debounceCounterResetsOnScrollAndCancelsWhenPlayerHiddenOrDisarmed() {
+        var scheduled: Runnable? = null
+        var scheduledDelay = -1L
+        var cancelCount = 0
+        val counted = mutableListOf<String>()
+
+        val counter = ReelDetectorService.DebounceCounter(
+            delayMs = ReelDetectorService.COUNT_DELAY_MS,
+            schedule = { r, delay ->
+                scheduled = r
+                scheduledDelay = delay
+            },
+            cancelScheduled = { r ->
+                if (scheduled == r) {
+                    scheduled = null
+                    cancelCount++
+                }
+            },
+            onCount = { counted.add(it) },
+        )
+
+        // First scroll in player schedules after 2 s.
+        counter.onScroll(ig, playerVisible = true)
+        assertEquals(ReelDetectorService.COUNT_DELAY_MS, scheduledDelay)
+        val first = scheduled!!
+
+        // Second scroll cancels the first timer and reschedules.
+        counter.onScroll(ig, playerVisible = true)
+        assertEquals(1, cancelCount)
+        scheduled!!.run()
+        assertEquals(listOf(ig), counted)
+
+        // Scroll outside player cancels any pending timer and schedules nothing.
+        counter.onScroll(ig, playerVisible = true)
+        counter.onScroll(ig, playerVisible = false)
+        assertNull(scheduled)
+        assertEquals(listOf(ig), counted)
+
+        // Disarm cancels pending timer.
+        counter.onScroll(yt, playerVisible = true)
+        counter.cancel()
+        assertNull(scheduled)
+        first.run()
+        assertEquals(listOf(ig), counted)
+    }
 }
